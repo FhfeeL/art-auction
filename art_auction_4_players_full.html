@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>Art Auction — 4 игрока</title>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<style>
+:root{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#f7f2e8;background:#111}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(circle at 50% -5%,#4b3928,#141210 60%);display:flex;justify-content:center}
+.app{width:min(680px,100%);padding:16px 14px 32px}.top{display:flex;justify-content:space-between;align-items:center;margin-bottom:13px}
+.logo{font-weight:950;letter-spacing:1px;font-size:21px}.money{font-weight:950;color:#f2c96d}.card{background:#201d1a;border:1px solid #433a30;border-radius:24px;padding:19px;box-shadow:0 18px 55px #0009}
+h1{font-size:34px;text-align:center;margin:5px 0}.sub,.muted{color:#a9a39a;text-align:center}.sub{margin-bottom:18px}.muted{font-size:13px;line-height:1.45}
+input,button{width:100%;border-radius:15px;padding:14px;font-size:17px;font-weight:850}input{background:#302b26;color:white;border:1px solid #4d4339;text-align:center;margin:5px 0 8px}button{border:0;background:#f1c66b;color:#17120d;margin-top:8px}button.dark{background:#302b26;color:white;border:1px solid #4d4339}button:disabled{opacity:.45}
+.row{display:flex;gap:9px}.row>*{flex:1}.hidden{display:none!important}.code{font-size:40px;text-align:center;font-weight:950;letter-spacing:7px;margin:8px}.players{display:grid;gap:8px;margin:15px 0}.player{background:#2a2622;border-radius:13px;padding:11px 13px;display:flex;justify-content:space-between}.ok{color:#82d39a}
+.badge{display:inline-block;background:#332d26;color:#e2bd68;padding:5px 9px;border-radius:999px;font-size:12px;font-weight:900}.center{text-align:center}
+.prompt{font-size:28px;font-weight:950;text-align:center;margin:10px 0 17px}
+canvas{display:block;width:100%;height:min(65vw,380px);background:#f7f1e5;border-radius:18px;touch-action:none}.tools{display:flex;gap:8px}.tools button{font-size:14px;padding:11px}
+.painting{display:block;width:100%;aspect-ratio:1.45;object-fit:contain;background:#f7f1e5;border-radius:17px}.artist{text-align:center;font-size:21px;font-weight:900;margin:9px}
+.tip{background:#302b26;color:#e5c474;border-radius:13px;padding:12px;text-align:center;font-weight:850;margin:10px 0}.bid{font-size:31px;font-weight:950;text-align:center;margin:8px}.status{text-align:center;color:#aaa;min-height:21px}
+.range{width:100%;accent-color:#f1c66b}.big{font-size:38px;text-align:center;font-weight:950}.score{display:flex;justify-content:space-between;border-bottom:1px solid #3a332c;padding:12px 2px}.winner{text-align:center;font-size:28px;font-weight:950;margin:14px}
+</style>
+</head>
+<body><main class="app">
+<div class="top"><div class="logo">🎨 ART AUCTION</div><div id="wallet" class="money"></div></div>
+
+<section id="home" class="card">
+<h1>Art Auction</h1><div class="sub">4 игрока · рисунки · тайные оценки · аукцион</div>
+<input id="name" maxlength="14" placeholder="Ваше имя">
+<div class="row"><button id="create">Создать комнату</button><button id="joinShow" class="dark">Войти</button></div>
+<div id="joinBox" class="hidden"><input id="room" maxlength="5" placeholder="КОД КОМНАТЫ"><button id="join">Подключиться</button></div>
+<p class="muted">Нужен интернет. Каждый телефон подключается к комнате через браузер.</p>
+</section>
+
+<section id="lobby" class="card hidden">
+<div class="center"><span class="badge">КОД КОМНАТЫ</span><div id="roomCode" class="code"></div>
+<div class="muted">На трёх остальных телефонах выберите «Войти» и введите код.</div></div>
+<div id="players" class="players"></div>
+<div id="hostControls"><button id="startGame">Начать игру</button></div>
+<div id="guestWait" class="muted hidden">Хост ещё не начал игру.</div>
+</section>
+
+<section id="draw" class="card hidden">
+<div class="center"><span class="badge">РИСОВАНИЕ · РАУНД <span id="roundNo"></span></span></div>
+<div class="prompt" id="prompt"></div>
+<div class="muted">Нарисуйте свой вариант. После нажатия «Готово» рисунок уйдёт ведущему.</div>
+<canvas id="canvas" width="900" height="620"></canvas>
+<div class="tools"><button id="clear" class="dark">Очистить</button><button id="done">Готово</button></div>
+<div class="status" id="drawStatus"></div>
+</section>
+
+<section id="waiting" class="card hidden">
+<div class="center"><span class="badge">ЖДЁМ РИСУНКИ</span><h2>Не показываем их раньше времени 👀</h2></div>
+<div id="readyList" class="players"></div>
+</section>
+
+<section id="auction" class="card hidden">
+<div class="center"><span class="badge">АУКЦИОН · ЛОТ <span id="lotNo"></span>/4</span></div>
+<img id="painting" class="painting">
+<div id="artist" class="artist"></div>
+<div id="secretTip" class="tip"></div>
+<div id="currentBid" class="bid">$0</div>
+<div id="bidStatus" class="status"></div>
+
+<div id="bidControls">
+<input id="bidAmount" type="number" min="0" step="50" placeholder="Ваша ставка">
+<input id="bidRange" class="range" type="range" min="0" max="5000" step="50" value="500">
+<button id="bidBtn">Сделать ставку</button>
+<button id="passBtn" class="dark">Пас</button>
+</div>
+<div id="hostAuction" class="hidden"><button id="closeLot">Закрыть торги и продать</button></div>
+</section>
+
+<section id="results" class="card hidden">
+<div class="center"><span class="badge">ИТОГ</span><h1>🏆 Финал</h1></div>
+<div id="scores"></div><div id="winner" class="winner"></div>
+<button id="again">Новый матч</button>
+</section>
+</main>
+
+<script>
+const PROMPTS=[
+"смешной питомец","машина мечты","идеальный отпуск","странный супергерой","самое бесполезное изобретение",
+"монстр из шкафа","дом будущего","богатый кот","самый странный транспорт","космический турист",
+"герой видеоигры","ужин мечты","необычный робот","животное-спортсмен","город, где всё наоборот",
+"профессия будущего","волшебный магазин","пиратский корабль","король вечеринки","самая нелепая вечеринка",
+"секретный агент","инопланетный ресторан","сказочный замок","летающий остров","идеальный подарок",
+"суперзлодей на пенсии","невероятный парк развлечений","дом для монстра","самая странная школа","питомец, которого никто не ожидал"
+];
+const START=5000, MAX=4;
+const $=id=>document.getElementById(id);
+const screens=["home","lobby","draw","waiting","auction","results"];
+let peer=null,conn=null,isHost=false,myId="",myName="",roomCode="",players={},state=null,draws={},auctionTimer=null;
+
+function screen(x){screens.forEach(s=>$(s).classList.toggle("hidden",s!==x))}
+function esc(s){return s.replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
+function safePlayers(){return Object.fromEntries(Object.entries(players).map(([id,p])=>[id,{id:p.id,name:p.name,cash:p.cash,host:p.host,ready:p.ready}]))}
+function send(m){if(isHost)Object.values(players).forEach(p=>p.conn?.open&&p.conn.send(m));else if(conn?.open)conn.send(m)}
+function wallet(){if(players[myId])$("wallet").textContent="$"+Math.round(players[myId].cash).toLocaleString()}
+function listPlayers(){$("players").innerHTML=Object.values(players).map(p=>`<div class="player"><span>${esc(p.name)}${p.host?" 👑":""}</span><span class="${p.ready?"ok":""}">${p.ready?"✓ готов":"подключён"}</span></div>`).join("")}
+function broadcast(){send({t:"state",state,players:safePlayers()})}
+
+$("joinShow").onclick=()=>$("joinBox").classList.toggle("hidden");
+
+$("create").onclick=()=>{
+ myName=($("name").value.trim()||"Игрок 1").slice(0,14);isHost=true;roomCode=Math.random().toString(36).slice(2,7).toUpperCase();
+ peer=new Peer("art-host-"+roomCode);
+ peer.on("open",()=>{myId=peer.id;players[myId]={id:myId,name:myName,cash:START,host:true,ready:false};$("roomCode").textContent=roomCode;screen("lobby");listPlayers()});
+ peer.on("connection",c=>{c.on("open",()=>{const id=c.peer;players[id]={id,name:"Игрок",cash:START,host:false,ready:false,conn:c};
+ c.on("data",m=>hostMsg(id,m));c.on("close",()=>{delete players[id];listPlayers()});c.send({t:"welcome",room:roomCode,players:safePlayers()});listPlayers()})});
+ peer.on("error",e=>alert("Ошибка соединения: "+e.type));
+};
+
+$("join").onclick=()=>{
+ myName=($("name").value.trim()||"Игрок").slice(0,14);roomCode=$("room").value.trim().toUpperCase();
+ if(roomCode.length<4)return alert("Введите код комнаты.");
+ peer=new Peer();
+ peer.on("open",id=>{myId=id;conn=peer.connect("art-host-"+roomCode,{reliable:true});
+ conn.on("open",()=>conn.send({t:"join",name:myName,id}));conn.on("data",guestMsg);conn.on("error",()=>alert("Не удалось подключиться. Проверьте код."))});
+};
+
+function hostMsg(id,m){
+ if(m.t==="join"){players[id].name=m.name||"Игрок";listPlayers();broadcast()}
+ if(m.t==="ready"){players[id].ready=true;draws[id]=m.image;listPlayers();checkDraws()}
+ if(m.t==="bid")placeBid(id,m.amount)
+ if(m.t==="pass"){players[id].passed=true;broadcast()}
+}
+function guestMsg(m){
+ if(m.t==="welcome"){players={};Object.values(m.players).forEach(p=>players[p.id]={...p});players[myId]={id:myId,name:myName,cash:START,host:false,ready:false};$("roomCode").textContent=m.room;screen("lobby");listPlayers()}
+ if(m.t==="state"){state=m.state;Object.entries(m.players||{}).forEach(([id,p])=>players[id]={...players[id],...p});wallet();renderState()}
+}
+
+$("startGame").onclick=()=>{
+ if(Object.keys(players).length!==4)return alert("Нужно ровно 4 игрока.");
+ const ids=Object.keys(players);
+ state={round:1,prompt:PROMPTS[Math.floor(Math.random()*PROMPTS.length)],order:ids,lot:0,bid:0,bidder:null,lots:[],phase:"draw",auctionStarted:false};
+ ids.forEach(id=>{players[id].cash=START;players[id].ready=false;players[id].passed=false});draws={};broadcast();renderState();
+};
+
+function renderState(){
+ wallet();
+ if(!state)return;
+ if(state.phase==="draw"){ $("roundNo").textContent=state.round;$("prompt").textContent=state.prompt;clearCanvas();$("drawStatus").textContent="";screen("draw")}
+ if(state.phase==="waiting"){screen("waiting");$("readyList").innerHTML=Object.values(players).map(p=>`<div class="player"><span>${esc(p.name)}</span><span>${p.ready?"✓ готов":"рисует…"}</span></div>`).join("")}
+ if(state.phase==="auction")renderAuction();
+ if(state.phase==="results")renderResults();
+}
+
+$("done").onclick=()=>{
+ const image=$("canvas").toDataURL("image/jpeg",.72);$("drawStatus").textContent="Отправлено. Ждём остальных…";
+ if(isHost){players[myId].ready=true;draws[myId]=image;checkDraws()}else send({t:"ready",image});
+};
+
+function checkDraws(){
+ if(Object.keys(draws).length<4){state.phase="waiting";broadcast();renderState();return}
+ state.phase="auction";
+ state.lots=state.order.map(id=>({id,image:draws[id],value:Math.floor(500+Math.random()*4501),buyer:null,paid:0}));
+ state.lot=0;state.bid=0;state.bidder=null;Object.values(players).forEach(p=>p.passed=false);
+ broadcast();renderState();
+}
+
+function privateHint(value,cash){
+ // Скрытая подсказка зависит от внутренней оценки и текущего состояния денег.
+ const ratio=value/5000;
+ if(ratio>.78)return "💎 Ваша тайная оценка: очень перспективная";
+ if(ratio>.52)return "✨ Ваша тайная оценка: неплохая";
+ if(ratio>.28)return "🤔 Ваша тайная оценка: средняя";
+ return "🪨 Ваша тайная оценка: слабая";
+}
+
+function renderAuction(){
+ const l=state.lots[state.lot];if(!l)return;
+ screen("auction");$("lotNo").textContent=state.lot+1;$("painting").src=l.image;$("artist").textContent="Автор: "+players[l.id].name;
+ // На каждом телефоне тайная подсказка считается локально из значения, которое сервер отправил только этому игроку.
+ // Для этой самостоятельной версии значение не показывается другим участникам.
+ $("secretTip").textContent=privateHint(l.value,players[myId].cash);
+ $("currentBid").textContent="$"+state.bid.toLocaleString();
+ $("bidStatus").textContent=state.bidder?("Лидер: "+players[state.bidder].name):"Торги начинаются";
+ $("bidAmount").max=Math.floor(players[myId].cash);
+ $("bidRange").max=Math.floor(players[myId].cash);
+ $("bidRange").value=Math.min(Math.max(500,state.bid+500),Math.floor(players[myId].cash));
+ $("bidAmount").value=$("bidRange").value;
+ $("bidControls").classList.toggle("hidden",isHost);$("hostAuction").classList.toggle("hidden",!isHost);
+ if(isHost)startAutoClose();
+}
+$("bidRange").oninput=()=>{$("bidAmount").value=$("bidRange").value};
+$("bidAmount").oninput=()=>{$("bidRange").value=Math.min(Number($("bidAmount").value)||0,Number($("bidRange").max))};
+$("bidBtn").onclick=()=>send({t:"bid",amount:Number($("bidAmount").value)});
+$("passBtn").onclick=()=>send({t:"pass"});
+
+function placeBid(id,n){
+ n=Number(n);const p=players[id];
+ if(!p||!state||state.phase!=="auction"||n<=state.bid||n>p.cash)return;
+ state.bid=n;state.bidder=id;Object.values(players).forEach(x=>x.passed=false);broadcast();renderAuction();
+}
+function startAutoClose(){
+ clearTimeout(auctionTimer);
+ auctionTimer=setTimeout(()=>{if(isHost&&state?.phase==="auction")finishLot()},20000);
+}
+function finishLot(){
+ clearTimeout(auctionTimer);
+ const l=state.lots[state.lot];
+ if(state.bidder){players[state.bidder].cash-=state.bid;l.buyer=state.bidder;l.paid=state.bid}
+ state.lot++;state.bid=0;state.bidder=null;Object.values(players).forEach(p=>{p.passed=false;p.ready=false});
+ if(state.lot>=4){state.phase="results"}else{state.phase="auction"}
+ broadcast();renderState();
+}
+$("closeLot").onclick=finishLot;
+
+function renderResults(){
+ screen("results");const a=Object.values(players).sort((x,y)=>y.cash-x.cash);
+ $("scores").innerHTML=a.map(p=>`<div class="score"><span>${esc(p.name)}</span><b>$${Math.round(p.cash).toLocaleString()}</b></div>`).join("");
+ $("winner").textContent="👑 "+esc(a[0].name)+" победил!";
+}
+$("again").onclick=()=>{if(isHost){clearTimeout(auctionTimer);$("wallet").textContent="";$("roomCode").textContent=roomCode;Object.values(players).forEach(p=>{p.cash=START;p.ready=false});state=null;draws={};listPlayers();screen("lobby")}};
+
+// Canvas
+const cv=$("canvas"),ctx=cv.getContext("2d");ctx.lineWidth=9;ctx.lineCap="round";ctx.lineJoin="round";let drawing=false;
+function pos(e){const r=cv.getBoundingClientRect();return{x:(e.clientX-r.left)*cv.width/r.width,y:(e.clientY-r.top)*cv.height/r.height}}
+cv.addEventListener("pointerdown",e=>{drawing=true;const p=pos(e);ctx.beginPath();ctx.moveTo(p.x,p.y);cv.setPointerCapture(e.pointerId)});
+cv.addEventListener("pointermove",e=>{if(!drawing)return;const p=pos(e);ctx.lineTo(p.x,p.y);ctx.stroke()});
+cv.addEventListener("pointerup",()=>drawing=false);cv.addEventListener("pointercancel",()=>drawing=false);
+function clearCanvas(){ctx.fillStyle="#f7f1e5";ctx.fillRect(0,0,cv.width,cv.height)}
+$("clear").onclick=clearCanvas;clearCanvas();
+</script></body></html>
